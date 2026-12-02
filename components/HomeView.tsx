@@ -18,6 +18,58 @@ interface HomeViewProps {
   onUpgrade?: () => void;
 }
 
+// Aligned's remote MCP server (api/mcp.ts) — the same URL works for every client.
+const MCP_SERVER_URL = 'https://getitaligned.com/api/mcp';
+const CONNECTOR_NAME = 'Aligned';
+
+type AssistantId = 'claude' | 'chatgpt' | 'grok';
+
+// Claude can be deep-linked with the URL prefilled; ChatGPT and Grok have no
+// such link, so those tabs show manual steps plus a copy-URL button.
+const ASSISTANTS: Record<AssistantId, {
+  label: string;
+  blurb: string;
+  steps?: string[];
+  openLabel: string;
+  openUrl: string;
+  note: string;
+}> = {
+  claude: {
+    label: 'Claude',
+    blurb: 'Ask Claude about your meetings, action items, and decisions — right from Claude.ai or Claude Desktop.',
+    openLabel: 'Add to Claude',
+    openUrl:
+      `https://claude.ai/customize/connectors?modal=add-custom-connector` +
+      `&connectorName=${encodeURIComponent(CONNECTOR_NAME)}` +
+      `&connectorUrl=${encodeURIComponent(MCP_SERVER_URL)}`,
+    note: "Requires a Claude Pro, Max, Team, or Enterprise plan. You'll be asked to review and confirm on Claude's side.",
+  },
+  chatgpt: {
+    label: 'ChatGPT',
+    blurb: 'Use your Aligned meetings and action items inside ChatGPT conversations.',
+    steps: [
+      'In ChatGPT, open Settings → Apps → Advanced settings and turn on Developer mode.',
+      'Click Create app, name it "Aligned" and paste the server URL below.',
+      'Choose OAuth for authentication, then sign in with your Aligned account and approve.',
+    ],
+    openLabel: 'Open ChatGPT',
+    openUrl: 'https://chatgpt.com/#settings/Connectors',
+    note: 'Developer mode is available on ChatGPT Plus, Pro, Business, Enterprise, and Edu (web).',
+  },
+  grok: {
+    label: 'Grok',
+    blurb: 'Let Grok and Grok Bot read your meetings and manage action items.',
+    steps: [
+      'Grok Bot (desktop): open Connect apps → Add a custom connector, choose Remote HTTPS and paste the server URL below. Leave the Client ID blank.',
+      'grok.com: open Connectors → New Connector → Custom and paste the same URL.',
+      'Click Authorize, sign in with your Aligned account and approve. Then type @Aligned in a chat.',
+    ],
+    openLabel: 'Open Grok connectors',
+    openUrl: 'https://grok.com/connectors',
+    note: 'On Grok Business/Enterprise, a team admin may need to allow the server first.',
+  },
+};
+
 const USAGE_BANNER_DISMISS_KEY = () => {
   const d = new Date();
   return `aligned-usage-banner-dismissed-${d.getFullYear()}-${d.getMonth() + 1}`;
@@ -286,51 +338,11 @@ const HomeView: React.FC<HomeViewProps> = ({
           </>
         )}
 
-        {/* Connect to Claude — deep-links into Claude.ai's Add Custom Connector flow,
-           prefilled with Aligned's MCP server URL. Only worth pitching once there's
-           data for Claude to actually see. */}
+        {/* Connect your AI assistant — Aligned's MCP server works with Claude
+           (one-click deep link), ChatGPT and Grok (manual steps + copy URL).
+           Only worth pitching once there's data for the assistant to see. */}
         {completedRecordings.length > 0 && (
-          <div className="glass-card rounded-[18px] px-6 py-5 mt-9 flex items-center justify-between flex-wrap gap-4">
-            <div className="flex items-center gap-4 min-w-0">
-              <div
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
-                style={{ background: 'var(--accent-soft)' }}
-              >
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="var(--accent)" strokeWidth={1.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3m-9 3h12a1 1 0 011 1v2a5 5 0 01-5 5h-4a5 5 0 01-5-5v-2a1 1 0 011-1z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 16v4m-3 0h6" />
-                </svg>
-              </div>
-              <div className="min-w-0">
-                <div className="text-[15px] font-semibold text-[var(--text-primary)]">
-                  Connect to Claude
-                </div>
-                <div className="text-[13px] text-[var(--text-tertiary)] mt-0.5">
-                  Ask Claude about your meetings, action items, and decisions — right from Claude.ai or Claude Desktop.
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-col items-end gap-1.5 shrink-0">
-              <button
-                onClick={() => {
-                  const MCP_SERVER_URL = 'https://getitaligned.com/api/mcp';
-                  const CONNECTOR_NAME = 'Aligned';
-                  const connectUrl =
-                    `https://claude.ai/customize/connectors?modal=add-custom-connector` +
-                    `&connectorName=${encodeURIComponent(CONNECTOR_NAME)}` +
-                    `&connectorUrl=${encodeURIComponent(MCP_SERVER_URL)}`;
-                  window.open(connectUrl, '_blank', 'noopener,noreferrer');
-                }}
-                className="px-5 py-2.5 rounded-full text-[13.5px] font-semibold hover:opacity-90 active:scale-[0.98] transition"
-                style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-              >
-                Add to Claude
-              </button>
-              <div className="text-[11px] text-[var(--text-tertiary)]">
-                Requires a Claude Pro, Max, Team, or Enterprise plan. You'll be asked to review and confirm on Claude's side.
-              </div>
-            </div>
-          </div>
+          <ConnectAssistantCard />
         )}
 
         {/* Empty state */}
@@ -351,6 +363,95 @@ const HomeView: React.FC<HomeViewProps> = ({
 
         </>
         )}
+      </div>
+    </div>
+  );
+};
+
+const ConnectAssistantCard: React.FC = () => {
+  const [active, setActive] = useState<AssistantId>('claude');
+  const [copied, setCopied] = useState(false);
+  const a = ASSISTANTS[active];
+
+  const copyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(MCP_SERVER_URL);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* clipboard blocked — the URL is visible and selectable anyway */
+    }
+  };
+
+  return (
+    <div className="glass-card rounded-[18px] px-6 py-5 mt-9">
+      <div className="flex items-start justify-between flex-wrap gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <div
+            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+            style={{ background: 'var(--accent-soft)' }}
+          >
+            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="var(--accent)" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3m-9 3h12a1 1 0 011 1v2a5 5 0 01-5 5h-4a5 5 0 01-5-5v-2a1 1 0 011-1z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 16v4m-3 0h6" />
+            </svg>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold text-[var(--text-primary)]">
+              Connect your AI assistant
+            </div>
+            <div className="text-[13px] text-[var(--text-tertiary)] mt-0.5">{a.blurb}</div>
+          </div>
+        </div>
+
+        <div role="tablist" aria-label="AI assistant" className="flex gap-1 p-1 rounded-full bg-[var(--bg-sunken)] shrink-0">
+          {(Object.keys(ASSISTANTS) as AssistantId[]).map((id) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={active === id}
+              onClick={() => { setActive(id); setCopied(false); }}
+              className="px-3.5 py-1.5 rounded-full text-[12.5px] font-semibold transition"
+              style={
+                active === id
+                  ? { background: 'var(--accent)', color: 'var(--accent-fg)' }
+                  : { color: 'var(--text-tertiary)' }
+              }
+            >
+              {ASSISTANTS[id].label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {a.steps && (
+        <>
+          <ol className="mt-4 space-y-1.5 list-decimal pl-5 text-[13px] text-[var(--text-secondary)]">
+            {a.steps.map((s) => <li key={s}>{s}</li>)}
+          </ol>
+          <div className="mt-3 flex items-center gap-2 flex-wrap">
+            <code className="px-3 py-1.5 rounded-lg text-[12.5px] text-[var(--text-primary)] bg-[var(--bg-sunken)] select-all break-all">
+              {MCP_SERVER_URL}
+            </code>
+            <button
+              onClick={copyUrl}
+              className="px-3 py-1.5 rounded-lg text-[12.5px] font-semibold border border-[var(--border)] text-[var(--text-primary)] hover:opacity-80 transition"
+            >
+              {copied ? 'Copied ✓' : 'Copy URL'}
+            </button>
+          </div>
+        </>
+      )}
+
+      <div className="mt-4 flex items-center justify-between flex-wrap gap-3">
+        <div className="text-[11px] text-[var(--text-tertiary)]">{a.note}</div>
+        <button
+          onClick={() => window.open(a.openUrl, '_blank', 'noopener,noreferrer')}
+          className="px-5 py-2.5 rounded-full text-[13.5px] font-semibold hover:opacity-90 active:scale-[0.98] transition shrink-0"
+          style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+        >
+          {a.openLabel}
+        </button>
       </div>
     </div>
   );
